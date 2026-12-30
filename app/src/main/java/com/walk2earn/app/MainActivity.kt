@@ -12,6 +12,7 @@ import com.walk2earn.app.data.RedemptionRepository
 import com.walk2earn.app.sensor.StepSensorManager
 import com.walk2earn.app.sensor.StepService
 import com.walk2earn.app.data.UserRepository
+import com.walk2earn.app.domain.AppUpdateChecker
 
 class MainActivity : ComponentActivity() {
 
@@ -43,6 +44,11 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleReferralIntent(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        AppUpdateChecker.checkForAppUpdate(this)
     }
 
     private fun handleReferralIntent(intent: Intent?) {

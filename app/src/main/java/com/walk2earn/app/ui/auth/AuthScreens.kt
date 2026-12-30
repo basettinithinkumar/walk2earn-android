@@ -1,0 +1,510 @@
+package com.walk2earn.app.ui.auth
+
+import android.util.Patterns
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import com.walk2earn.app.api.ApiClient
+import com.walk2earn.app.api.ForgotPasswordRequest
+import com.walk2earn.app.api.ResetPasswordRequest
+import com.walk2earn.app.data.UserRepository
+
+// CRED-like Design System Colors
+private val darkBackground = Color(0xFF0F1015)
+private val cardBackground = Color(0xFF1B1D26)
+private val accentNeon = Color(0xFF00E6A1)
+private val accentGold = Color(0xFFE5C158)
+private val textMuted = Color(0xFF94A0B2)
+
+enum class AuthScreen { LOGIN, SIGNUP, FORGOT_PASSWORD }
+
+@Composable
+fun AuthNavigation(
+    userRepository: UserRepository? = null,
+    onAuthSuccess: (isNewAccount: Boolean, email: String, pass: String, name: String, gender: String?, age: Int?, dob: String?, height: Float?, weight: Float?, referralCode: String?) -> Unit
+) {
+    var currentScreen by remember { mutableStateOf(AuthScreen.LOGIN) }
+
+    when (currentScreen) {
+        AuthScreen.LOGIN -> LoginScreen(
+            onLoginSuccess = { email, pass -> onAuthSuccess(false, email, pass, "", null, null, null, null, null, null) },
+            onNavigateSignUp = { currentScreen = AuthScreen.SIGNUP },
+            onNavigateForgotPassword = { currentScreen = AuthScreen.FORGOT_PASSWORD }
+        )
+        AuthScreen.SIGNUP -> SignUpScreen(
+            userRepository = userRepository,
+            onSignUpSuccess = { email, pass, name, gender, age, dob, height, weight, refCode -> onAuthSuccess(true, email, pass, name, gender, age, dob, height, weight, refCode) },
+            onNavigateLogin = { currentScreen = AuthScreen.LOGIN }
+        )
+        AuthScreen.FORGOT_PASSWORD -> ForgotPasswordScreen(
+            onResetRequested = { currentScreen = AuthScreen.LOGIN },
+            onNavigateLogin = { currentScreen = AuthScreen.LOGIN }
+        )
+    }
+}
+
+@Composable
+fun LoginScreen(
+    onLoginSuccess: (String, String) -> Unit,
+    onNavigateSignUp: () -> Unit,
+    onNavigateForgotPassword: () -> Unit
+) {
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+
+    AuthContainer(title = "WELCOME BACK", subtitle = "LOG IN TO YOUR ACCOUNT") {
+        CustomTextField(
+            value = email,
+            onValueChange = { email = it },
+            label = "EMAIL",
+            keyboardType = KeyboardType.Email
+        )
+        Spacer(Modifier.height(16.dp))
+        CustomTextField(
+            value = password,
+            onValueChange = { password = it },
+            label = "PASSWORD",
+            keyboardType = KeyboardType.Password,
+            isPassword = true
+        )
+        
+        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+            TextButton(onClick = onNavigateForgotPassword) {
+                Text("FORGOT PASSWORD?", color = textMuted, fontSize = 12.sp, letterSpacing = 1.sp)
+            }
+        }
+
+        Spacer(Modifier.height(32.dp))
+
+        PrimaryButton(text = "LOG IN", onClick = { onLoginSuccess(email, password) }, enabled = email.isNotBlank() && password.isNotBlank())
+
+        Spacer(Modifier.height(24.dp))
+
+        TextButton(onClick = onNavigateSignUp) {
+            Text("NEW HERE? CREATE AN ACCOUNT", color = accentGold, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+        }
+    }
+}
+
+@Composable
+fun SignUpScreen(
+    userRepository: UserRepository? = null,
+    onSignUpSuccess: (String, String, String, String?, Int?, String?, Float?, Float?, String?) -> Unit,
+    onNavigateLogin: () -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var gender by remember { mutableStateOf("") }
+    var age by remember { mutableStateOf("") }
+    var dob by remember { mutableStateOf("") }
+    var height by remember { mutableStateOf("") }
+    var weight by remember { mutableStateOf("") }
+    val initialReferralCode = remember { userRepository?.getPendingReferralCode() ?: "" }
+    var referralCode by remember { mutableStateOf(initialReferralCode) }
+    
+    var emailError by remember { mutableStateOf<String?>(null) }
+    var showVerifyEmailDialog by remember { mutableStateOf(false) }
+    
+    fun validateEmail(email: String): Boolean {
+        val emailRegex = "^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+$".toRegex()
+        return email.matches(emailRegex)
+    }
+
+    AuthContainer(title = "JOIN WALK2EARN", subtitle = "START EARNING REWARDS TODAY") {
+        CustomTextField(
+            value = name,
+            onValueChange = { name = it },
+            label = "FULL NAME"
+        )
+        Spacer(Modifier.height(16.dp))
+        CustomTextField(
+            value = email,
+            onValueChange = { 
+                email = it
+                emailError = if (email.isNotEmpty() && !validateEmail(email)) "Invalid email format" else null
+            },
+            label = "EMAIL",
+            keyboardType = KeyboardType.Email
+        )
+        if (emailError != null) {
+            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                Text(emailError!!, color = Color.Red, fontSize = 10.sp, modifier = Modifier.padding(start = 12.dp, top = 4.dp))
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        CustomTextField(
+            value = password,
+            onValueChange = { password = it },
+            label = "PASSWORD",
+            keyboardType = KeyboardType.Password,
+            isPassword = true
+        )
+        
+        Spacer(Modifier.height(16.dp))
+        
+        Text("OPTIONAL HEALTH PROFILE", color = accentNeon, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp, modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(8.dp))
+        CustomTextField(value = gender, onValueChange = { gender = it }, label = "GENDER (M/F/O)")
+        Spacer(Modifier.height(8.dp))
+        CustomTextField(value = age, onValueChange = { age = it }, label = "AGE", keyboardType = KeyboardType.Number)
+        Spacer(Modifier.height(8.dp))
+        CustomTextField(value = dob, onValueChange = { dob = it }, label = "DATE OF BIRTH (DD-MM-YYYY)")
+        Spacer(Modifier.height(8.dp))
+        CustomTextField(value = height, onValueChange = { height = it }, label = "HEIGHT (CM)", keyboardType = KeyboardType.Number)
+        Spacer(Modifier.height(8.dp))
+        CustomTextField(value = weight, onValueChange = { weight = it }, label = "WEIGHT (KG)", keyboardType = KeyboardType.Number)
+        Spacer(Modifier.height(8.dp))
+        CustomTextField(value = referralCode, onValueChange = { referralCode = it }, label = "REFERRAL CODE (OPTIONAL)", imeAction = ImeAction.Done)
+
+        Spacer(Modifier.height(40.dp))
+
+        PrimaryButton(
+            text = "CREATE ACCOUNT", 
+            onClick = { showVerifyEmailDialog = true }, 
+            enabled = name.isNotBlank() && email.isNotBlank() && password.isNotBlank() && emailError == null
+        )
+
+        Spacer(Modifier.height(24.dp))
+
+        TextButton(onClick = onNavigateLogin) {
+            Text("ALREADY HAVE AN ACCOUNT? LOG IN", color = accentGold, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+        }
+    }
+
+    if (showVerifyEmailDialog) {
+        AlertDialog(
+            onDismissRequest = { showVerifyEmailDialog = false },
+            containerColor = cardBackground,
+            titleContentColor = Color.White,
+            textContentColor = textMuted,
+            title = { Text("RE-VERIFY DETAILS", fontWeight = FontWeight.Bold, letterSpacing = 1.sp) },
+            text = {
+                Text("Please confirm your details before registering:\n\nEmail: ${email.trim()}\nPassword: $password\n\nAre these details correct?")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showVerifyEmailDialog = false
+                        onSignUpSuccess(
+                            email.trim(), 
+                            password, 
+                            name.trim(), 
+                            gender.takeIf { it.isNotBlank() },
+                            age.toIntOrNull(),
+                            dob.takeIf { it.isNotBlank() },
+                            height.toFloatOrNull(),
+                            weight.toFloatOrNull(),
+                            referralCode.takeIf { it.isNotBlank() }
+                        )
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = accentNeon, contentColor = darkBackground)
+                ) {
+                    Text("YES, CREATE ACCOUNT", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showVerifyEmailDialog = false },
+                    colors = ButtonDefaults.textButtonColors(contentColor = textMuted)
+                ) {
+                    Text("EDIT DETAILS")
+                }
+            },
+            shape = RoundedCornerShape(16.dp)
+        )
+    }
+}
+
+@Composable
+fun ForgotPasswordScreen(
+    onResetRequested: () -> Unit,
+    onNavigateLogin: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var email by remember { mutableStateOf("") }
+    var token by remember { mutableStateOf("") }
+    var newPassword by remember { mutableStateOf("") }
+    var step by remember { mutableStateOf(1) }
+    var isLoading by remember { mutableStateOf(false) }
+
+    val isValidEmail = Patterns.EMAIL_ADDRESS.matcher(email.trim()).matches()
+
+    AuthContainer(title = "RESET PASSWORD", subtitle = if (step == 1) "ENTER YOUR REGISTERED EMAIL" else "ENTER CODE & NEW PASSWORD") {
+        if (step == 1) {
+            CustomTextField(
+                value = email,
+                onValueChange = { email = it },
+                label = "EMAIL ADDRESS",
+                keyboardType = KeyboardType.Email
+            )
+
+            if (email.isNotBlank() && !isValidEmail) {
+                Spacer(Modifier.height(4.dp))
+                Text("Please enter a valid email address", color = Color.Red, fontSize = 11.sp)
+            }
+
+            Spacer(Modifier.height(32.dp))
+
+            PrimaryButton(
+                text = if (isLoading) "SENDING CODE..." else "SEND RESET CODE",
+                onClick = {
+                    isLoading = true
+                    scope.launch {
+                        try {
+                            val res = ApiClient.api.forgotPassword(ForgotPasswordRequest(email.trim()))
+                            val msg = res["message"] ?: "Reset code sent!"
+                            val match = Regex("\\b\\d{6}\\b").find(msg)
+                            if (match != null) {
+                                token = match.value
+                            }
+                            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                            step = 2
+                        } catch (e: Exception) {
+                            Toast.makeText(context, "Error: ${e.message}", Toast.LENGTH_LONG).show()
+                        } finally {
+                            isLoading = false
+                        }
+                    }
+                },
+                enabled = isValidEmail && !isLoading
+            )
+        } else {
+            if (token.isNotBlank()) {
+                Text(
+                    "💡 Test Code Auto-filled: $token",
+                    color = accentNeon,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.sp
+                )
+                Spacer(Modifier.height(16.dp))
+            }
+            CustomTextField(
+                value = token,
+                onValueChange = { token = it },
+                label = "6-DIGIT RESET CODE",
+                keyboardType = KeyboardType.Number
+            )
+            Spacer(Modifier.height(16.dp))
+            CustomTextField(
+                value = newPassword,
+                onValueChange = { newPassword = it },
+                label = "NEW PASSWORD",
+                keyboardType = KeyboardType.Password,
+                isPassword = true
+            )
+
+            Spacer(Modifier.height(32.dp))
+
+            PrimaryButton(
+                text = if (isLoading) "RESETTING..." else "UPDATE PASSWORD",
+                onClick = {
+                    isLoading = true
+                    scope.launch {
+                        try {
+                            ApiClient.api.resetPassword(ResetPasswordRequest(email.trim(), token.trim(), newPassword))
+                            Toast.makeText(context, "Password successfully reset! Please log in.", Toast.LENGTH_LONG).show()
+                            onNavigateLogin()
+                        } catch (e: Exception) {
+                            Toast.makeText(context, "Reset failed: ${e.message}", Toast.LENGTH_LONG).show()
+                        } finally {
+                            isLoading = false
+                        }
+                    }
+                },
+                enabled = token.isNotBlank() && newPassword.isNotBlank() && !isLoading
+            )
+        }
+
+        Spacer(Modifier.height(24.dp))
+
+        TextButton(onClick = onNavigateLogin) {
+            Text("← BACK TO LOG IN", color = textMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+        }
+    }
+}
+
+@Composable
+private fun AuthContainer(
+    title: String,
+    subtitle: String,
+    content: @Composable () -> Unit
+) {
+    MaterialTheme {
+        Surface(modifier = Modifier.fillMaxSize(), color = darkBackground) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .imePadding()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 24.dp)
+                        .verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Top
+                ) {
+                    Spacer(Modifier.height(20.dp))
+                    // Glow logo placeholder
+                    Box(
+                        modifier = Modifier
+                            .size(70.dp)
+                            .shadow(16.dp, CircleShape, spotColor = accentNeon, ambientColor = accentNeon)
+                            .clip(CircleShape)
+                            .background(cardBackground)
+                            .border(1.dp, Color.White.copy(alpha = 0.1f), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("W2E", color = accentNeon, fontWeight = FontWeight.Bold, fontSize = 18.sp, letterSpacing = 2.sp)
+                    }
+
+                    Spacer(Modifier.height(16.dp))
+
+                    Text(
+                        text = title,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        letterSpacing = 2.sp
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = subtitle,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = accentGold,
+                        letterSpacing = 2.sp
+                    )
+
+                    Spacer(Modifier.height(20.dp))
+
+                    content()
+
+                    Spacer(Modifier.height(40.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CustomTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    keyboardType: KeyboardType = KeyboardType.Text,
+    imeAction: ImeAction = ImeAction.Next,
+    isPassword: Boolean = false
+) {
+    var passwordVisible by remember { mutableStateOf(false) }
+
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label, letterSpacing = 1.sp, fontSize = 11.sp) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = imeAction),
+        visualTransformation = if (isPassword && !passwordVisible) PasswordVisualTransformation() else VisualTransformation.None,
+        trailingIcon = {
+            if (isPassword) {
+                TextButton(onClick = { passwordVisible = !passwordVisible }) {
+                    Text(
+                        text = if (passwordVisible) "HIDE" else "SHOW",
+                        color = accentNeon,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        },
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = accentNeon,
+            unfocusedBorderColor = Color.White.copy(alpha = 0.2f),
+            focusedTextColor = Color.White,
+            unfocusedTextColor = Color.White,
+            cursorColor = accentNeon,
+            focusedContainerColor = cardBackground,
+            unfocusedContainerColor = cardBackground,
+            focusedLabelColor = accentNeon,
+            unfocusedLabelColor = textMuted
+        )
+    )
+}
+
+@Composable
+private fun PrimaryButton(text: String, onClick: () -> Unit, enabled: Boolean) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(56.dp),
+        shape = RoundedCornerShape(12.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = if (enabled) accentNeon else cardBackground,
+            contentColor = if (enabled) darkBackground else textMuted,
+            disabledContainerColor = cardBackground.copy(alpha = 0.5f),
+            disabledContentColor = textMuted.copy(alpha = 0.5f)
+        )
+    ) {
+        Text(
+            text = text,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.sp
+        )
+    }
+}

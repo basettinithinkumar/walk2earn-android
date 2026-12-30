@@ -174,12 +174,8 @@ fun WalletScreen(
 
                     items(questCards) { quest ->
                         val userWater = userRepository?.getWaterGlasses() ?: 0
-                        val isCriteriaMet = when (quest.quest_type) {
-                            "STEPS" -> userSteps >= quest.target_value
-                            "WATER" -> userWater.toLong() >= quest.target_value
-                            else -> userSteps >= quest.target_value
-                        }
-                        val canClaim = !quest.is_claimed && isCriteriaMet
+                        val currentVal = if (quest.quest_type == "WATER") userWater.toLong() else userSteps
+                        val isCriteriaMet = currentVal >= quest.target_value
 
                         Card(
                             modifier = Modifier.fillMaxWidth().shadow(4.dp, RoundedCornerShape(14.dp)),
@@ -208,7 +204,13 @@ fun WalletScreen(
 
                                 Button(
                                     onClick = {
-                                        if (!canClaim || userRepository == null) return@Button
+                                        if (quest.is_claimed) return@Button
+                                        if (!isCriteriaMet) {
+                                            val remaining = (quest.target_value - currentVal).coerceAtLeast(0)
+                                            Toast.makeText(context, "⚠️ Walk targeted steps to claim a coin! (%,d steps remaining)".format(remaining), Toast.LENGTH_LONG).show()
+                                            return@Button
+                                        }
+                                        if (userRepository == null) return@Button
                                         val userId = userRepository.getUserId() ?: return@Button
                                         val sensorSteps = stepRepository?.getSteps()
                                         scope.launch {
@@ -247,19 +249,18 @@ fun WalletScreen(
                                             }
                                         }
                                     },
-                                    enabled = canClaim,
+                                    enabled = !quest.is_claimed,
                                     shape = RoundedCornerShape(10.dp),
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = if (quest.is_claimed) cardBackground.copy(alpha = 0.5f) else (if (canClaim) accentNeon else cardBackground.copy(alpha = 0.5f)),
-                                        contentColor = if (quest.is_claimed) textMuted else (if (canClaim) darkBackground else textMuted),
+                                        containerColor = if (quest.is_claimed) cardBackground.copy(alpha = 0.5f) else (if (isCriteriaMet) accentNeon else accentGold.copy(alpha = 0.85f)),
+                                        contentColor = if (quest.is_claimed) textMuted else darkBackground,
                                         disabledContainerColor = cardBackground.copy(alpha = 0.5f),
                                         disabledContentColor = textMuted
                                     )
                                 ) {
                                     val buttonText = when {
                                         quest.is_claimed -> "CLAIMED ✓"
-                                        isCriteriaMet -> "CLAIM BONUS"
-                                        else -> "IN PROGRESS"
+                                        else -> "CLAIM"
                                     }
                                     Text(
                                         buttonText,

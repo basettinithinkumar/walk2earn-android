@@ -302,11 +302,7 @@ fun ForgotPasswordScreen(
                     scope.launch {
                         try {
                             val res = ApiClient.api.forgotPassword(ForgotPasswordRequest(email.trim()))
-                            val msg = res["message"] ?: "Reset code sent!"
-                            val match = Regex("\\b\\d{6}\\b").find(msg)
-                            if (match != null) {
-                                token = match.value
-                            }
+                            val msg = res["message"] ?: "Reset code sent to your email address!"
                             Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                             step = 2
                         } catch (e: Exception) {
@@ -319,16 +315,6 @@ fun ForgotPasswordScreen(
                 enabled = isValidEmail && !isLoading
             )
         } else {
-            if (token.isNotBlank()) {
-                Text(
-                    "💡 Test Code Auto-filled: $token",
-                    color = accentNeon,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.sp
-                )
-                Spacer(Modifier.height(16.dp))
-            }
             CustomTextField(
                 value = token,
                 onValueChange = { token = it },

@@ -25,7 +25,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
+import retrofit2.HttpException
+import org.json.JSONObject
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -56,6 +60,7 @@ import com.walk2earn.app.api.ApiClient
 import com.walk2earn.app.api.ForgotPasswordRequest
 import com.walk2earn.app.api.ResetPasswordRequest
 import com.walk2earn.app.data.UserRepository
+import kotlinx.coroutines.delay
 
 // CRED-like Design System Colors
 private val darkBackground = Color(0xFF0F1015)
@@ -276,14 +281,53 @@ fun ForgotPasswordScreen(
     var newPassword by remember { mutableStateOf("") }
     var step by remember { mutableStateOf(1) }
     var isLoading by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var successMessage by remember { mutableStateOf<String?>(null) }
 
     val isValidEmail = Patterns.EMAIL_ADDRESS.matcher(email.trim()).matches()
 
     AuthContainer(title = "RESET PASSWORD", subtitle = if (step == 1) "ENTER YOUR REGISTERED EMAIL" else "ENTER CODE & NEW PASSWORD") {
+        if (errorMessage != null) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(10.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF3A1215))
+            ) {
+                Text(
+                    text = "⚠️ $errorMessage",
+                    color = Color(0xFFFF5A60),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(12.dp)
+                )
+            }
+            Spacer(Modifier.height(16.dp))
+        }
+
+        if (successMessage != null) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(10.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF0F382B))
+            ) {
+                Text(
+                    text = "✅ $successMessage",
+                    color = Color(0xFF00E6A1),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(12.dp)
+                )
+            }
+            Spacer(Modifier.height(16.dp))
+        }
+
         if (step == 1) {
             CustomTextField(
                 value = email,
-                onValueChange = { email = it },
+                onValueChange = {
+                    email = it
+                    errorMessage = null
+                },
                 label = "EMAIL ADDRESS",
                 keyboardType = KeyboardType.Email
             )
@@ -299,14 +343,26 @@ fun ForgotPasswordScreen(
                 text = if (isLoading) "SENDING CODE..." else "SEND RESET CODE",
                 onClick = {
                     isLoading = true
+                    errorMessage = null
+                    successMessage = null
                     scope.launch {
                         try {
                             val res = ApiClient.api.forgotPassword(ForgotPasswordRequest(email.trim()))
                             val msg = res["message"] ?: "Reset code sent to your email address!"
-                            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                            successMessage = msg
                             step = 2
+                        } catch (e: HttpException) {
+                            val errorBody = e.response()?.errorBody()?.string()
+                            var msg = "Failed to send reset code"
+                            if (errorBody != null && errorBody.contains("detail")) {
+                                try {
+                                    val json = JSONObject(errorBody)
+                                    msg = json.getString("detail")
+                                } catch (_: Exception) {}
+                            }
+                            errorMessage = msg
                         } catch (e: Exception) {
-                            Toast.makeText(context, "Error: ${e.message}", Toast.LENGTH_LONG).show()
+                            errorMessage = e.message ?: "Network error"
                         } finally {
                             isLoading = false
                         }
@@ -317,14 +373,20 @@ fun ForgotPasswordScreen(
         } else {
             CustomTextField(
                 value = token,
-                onValueChange = { token = it },
+                onValueChange = {
+                    token = it
+                    errorMessage = null
+                },
                 label = "6-DIGIT RESET CODE",
                 keyboardType = KeyboardType.Number
             )
             Spacer(Modifier.height(16.dp))
             CustomTextField(
                 value = newPassword,
-                onValueChange = { newPassword = it },
+                onValueChange = {
+                    newPassword = it
+                    errorMessage = null
+                },
                 label = "NEW PASSWORD",
                 keyboardType = KeyboardType.Password,
                 isPassword = true
@@ -336,13 +398,26 @@ fun ForgotPasswordScreen(
                 text = if (isLoading) "RESETTING..." else "UPDATE PASSWORD",
                 onClick = {
                     isLoading = true
+                    errorMessage = null
+                    successMessage = null
                     scope.launch {
                         try {
-                            ApiClient.api.resetPassword(ResetPasswordRequest(email.trim(), token.trim(), newPassword))
-                            Toast.makeText(context, "Password successfully reset! Please log in.", Toast.LENGTH_LONG).show()
+                            val res = ApiClient.api.resetPassword(ResetPasswordRequest(email.trim(), token.trim(), newPassword))
+                            successMessage = "Password successfully reset! Returning to Login..."
+                            delay(1500)
                             onNavigateLogin()
+                        } catch (e: HttpException) {
+                            val errorBody = e.response()?.errorBody()?.string()
+                            var msg = "Reset failed"
+                            if (errorBody != null && errorBody.contains("detail")) {
+                                try {
+                                    val json = JSONObject(errorBody)
+                                    msg = json.getString("detail")
+                                } catch (_: Exception) {}
+                            }
+                            errorMessage = msg
                         } catch (e: Exception) {
-                            Toast.makeText(context, "Reset failed: ${e.message}", Toast.LENGTH_LONG).show()
+                            errorMessage = e.message ?: "Network error"
                         } finally {
                             isLoading = false
                         }

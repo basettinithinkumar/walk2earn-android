@@ -475,6 +475,7 @@ fun Walk2EarnApp() {
         ProfileScreen(
             profileImageUri = profileImageUri,
             userName = userName,
+            userEmail = userEmail,
             isAdmin = userRepository.isAdmin(),
             userRepository = userRepository,
             onImageSelected = { uri ->

@@ -80,6 +80,7 @@ private val accentRed = Color(0xFFFF5A60)
 fun ProfileScreen(
     profileImageUri: String?,
     userName: String?,
+    userEmail: String? = null,
     isAdmin: Boolean,
     userRepository: UserRepository,
     onImageSelected: (String) -> Unit,
@@ -126,11 +127,22 @@ fun ProfileScreen(
                     
                     Text(
                         userName?.uppercase(Locale.US) ?: "PROFILE",
-                        fontSize = 32.sp, 
+                        fontSize = 28.sp, 
                         fontWeight = FontWeight.Bold,
                         color = Color.White,
                         letterSpacing = 2.sp
                     )
+
+                    if (!userEmail.isNullOrBlank()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            userEmail.lowercase(Locale.US),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = textMuted,
+                            letterSpacing = 0.5.sp
+                        )
+                    }
                     
                     Spacer(Modifier.height(40.dp))
 

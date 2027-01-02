@@ -16,6 +16,11 @@ interface Walk2EarnApi {
         @Body request: AuthRequest
     ): AuthResponse
 
+    @POST("api/auth/verify_signup_otp")
+    suspend fun verifySignupOtp(
+        @Body request: VerifyOtpRequest
+    ): AuthResponse
+
     @POST("api/auth/login")
     suspend fun login(
         @Body request: AuthRequest

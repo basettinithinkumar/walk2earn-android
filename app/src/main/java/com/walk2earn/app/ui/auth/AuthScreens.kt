@@ -57,8 +57,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import com.walk2earn.app.api.ApiClient
+import com.walk2earn.app.api.AuthRequest
 import com.walk2earn.app.api.ForgotPasswordRequest
 import com.walk2earn.app.api.ResetPasswordRequest
+import com.walk2earn.app.api.VerifyOtpRequest
 import com.walk2earn.app.data.UserRepository
 import kotlinx.coroutines.delay
 
@@ -145,6 +147,7 @@ fun SignUpScreen(
     onSignUpSuccess: (String, String, String, String?, Int?, String?, Float?, Float?, String?) -> Unit,
     onNavigateLogin: () -> Unit
 ) {
+    val scope = rememberCoroutineScope()
     var name by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
@@ -155,117 +158,236 @@ fun SignUpScreen(
     var weight by remember { mutableStateOf("") }
     val initialReferralCode = remember { userRepository?.getPendingReferralCode() ?: "" }
     var referralCode by remember { mutableStateOf(initialReferralCode) }
-    
+
+    var step by remember { mutableStateOf(1) } // 1: Details form, 2: 6-digit OTP verification
+    var otpCode by remember { mutableStateOf("") }
+    var isLoading by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var successMessage by remember { mutableStateOf<String?>(null) }
     var emailError by remember { mutableStateOf<String?>(null) }
-    var showVerifyEmailDialog by remember { mutableStateOf(false) }
-    
+
     fun validateEmail(email: String): Boolean {
         val emailRegex = "^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+$".toRegex()
         return email.matches(emailRegex)
     }
 
-    AuthContainer(title = "JOIN WALK2EARN", subtitle = "START EARNING REWARDS TODAY") {
-        CustomTextField(
-            value = name,
-            onValueChange = { name = it },
-            label = "FULL NAME"
-        )
-        Spacer(Modifier.height(16.dp))
-        CustomTextField(
-            value = email,
-            onValueChange = { 
-                email = it
-                emailError = if (email.isNotEmpty() && !validateEmail(email)) "Invalid email format" else null
-            },
-            label = "EMAIL",
-            keyboardType = KeyboardType.Email
-        )
-        if (emailError != null) {
-            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
-                Text(emailError!!, color = Color.Red, fontSize = 10.sp, modifier = Modifier.padding(start = 12.dp, top = 4.dp))
+    AuthContainer(title = "JOIN WALK2EARN", subtitle = if (step == 1) "START EARNING REWARDS TODAY" else "ENTER 6-DIGIT VERIFICATION CODE") {
+        if (errorMessage != null) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(10.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF3A1215))
+            ) {
+                Text(
+                    text = "⚠️ $errorMessage",
+                    color = Color(0xFFFF5A60),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(12.dp)
+                )
+            }
+            Spacer(Modifier.height(16.dp))
+        }
+
+        if (successMessage != null) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(10.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF0F382B))
+            ) {
+                Text(
+                    text = "✅ $successMessage",
+                    color = Color(0xFF00E6A1),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(12.dp)
+                )
+            }
+            Spacer(Modifier.height(16.dp))
+        }
+
+        if (step == 1) {
+            CustomTextField(
+                value = name,
+                onValueChange = { name = it; errorMessage = null },
+                label = "FULL NAME"
+            )
+            Spacer(Modifier.height(16.dp))
+            CustomTextField(
+                value = email,
+                onValueChange = { 
+                    email = it
+                    errorMessage = null
+                    emailError = if (email.isNotEmpty() && !validateEmail(email)) "Invalid email format" else null
+                },
+                label = "EMAIL",
+                keyboardType = KeyboardType.Email
+            )
+            if (emailError != null) {
+                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                    Text(emailError!!, color = Color.Red, fontSize = 10.sp, modifier = Modifier.padding(start = 12.dp, top = 4.dp))
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            CustomTextField(
+                value = password,
+                onValueChange = { password = it; errorMessage = null },
+                label = "PASSWORD",
+                keyboardType = KeyboardType.Password,
+                isPassword = true
+            )
+            
+            Spacer(Modifier.height(16.dp))
+            
+            Text("OPTIONAL HEALTH PROFILE", color = accentNeon, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp, modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(8.dp))
+            CustomTextField(value = gender, onValueChange = { gender = it }, label = "GENDER (M/F/O)")
+            Spacer(Modifier.height(8.dp))
+            CustomTextField(value = age, onValueChange = { age = it }, label = "AGE", keyboardType = KeyboardType.Number)
+            Spacer(Modifier.height(8.dp))
+            CustomTextField(value = dob, onValueChange = { dob = it }, label = "DATE OF BIRTH (DD-MM-YYYY)")
+            Spacer(Modifier.height(8.dp))
+            CustomTextField(value = height, onValueChange = { height = it }, label = "HEIGHT (CM)", keyboardType = KeyboardType.Number)
+            Spacer(Modifier.height(8.dp))
+            CustomTextField(value = weight, onValueChange = { weight = it }, label = "WEIGHT (KG)", keyboardType = KeyboardType.Number)
+            Spacer(Modifier.height(8.dp))
+            CustomTextField(value = referralCode, onValueChange = { referralCode = it }, label = "REFERRAL CODE (OPTIONAL)", imeAction = ImeAction.Done)
+
+            Spacer(Modifier.height(40.dp))
+
+            PrimaryButton(
+                text = if (isLoading) "CREATING ACCOUNT..." else "CREATE ACCOUNT", 
+                onClick = {
+                    isLoading = true
+                    errorMessage = null
+                    successMessage = null
+                    scope.launch {
+                        try {
+                            val request = AuthRequest(
+                                email = email.trim(),
+                                password = password,
+                                full_name = name.trim(),
+                                gender = gender.takeIf { it.isNotBlank() },
+                                age = age.toIntOrNull(),
+                                date_of_birth = dob.takeIf { it.isNotBlank() },
+                                height_cm = height.toFloatOrNull(),
+                                weight_kg = weight.toFloatOrNull(),
+                                referral_code = referralCode.takeIf { it.isNotBlank() }
+                            )
+                            val res = ApiClient.api.signup(request)
+                            successMessage = res.message
+                            step = 2
+                        } catch (e: HttpException) {
+                            val errorBody = e.response()?.errorBody()?.string()
+                            var msg = "Signup failed"
+                            if (errorBody != null && errorBody.contains("detail")) {
+                                try {
+                                    val json = JSONObject(errorBody)
+                                    msg = json.getString("detail")
+                                } catch (_: Exception) {}
+                            }
+                            errorMessage = msg
+                        } catch (e: Exception) {
+                            errorMessage = e.message ?: "Network error"
+                        } finally {
+                            isLoading = false
+                        }
+                    }
+                }, 
+                enabled = name.isNotBlank() && email.isNotBlank() && password.isNotBlank() && emailError == null && !isLoading
+            )
+        } else {
+            CustomTextField(
+                value = otpCode,
+                onValueChange = { otpCode = it; errorMessage = null },
+                label = "6-DIGIT VERIFICATION CODE",
+                keyboardType = KeyboardType.Number
+            )
+
+            Spacer(Modifier.height(32.dp))
+
+            PrimaryButton(
+                text = if (isLoading) "VERIFYING..." else "VERIFY & LOG IN",
+                onClick = {
+                    isLoading = true
+                    errorMessage = null
+                    successMessage = null
+                    scope.launch {
+                        try {
+                            val res = ApiClient.api.verifySignupOtp(VerifyOtpRequest(email = email.trim(), otp_code = otpCode.trim()))
+                            successMessage = "Account verified! Logging you in..."
+                            delay(1000)
+                            onSignUpSuccess(
+                                email.trim(),
+                                password,
+                                name.trim(),
+                                gender.takeIf { it.isNotBlank() },
+                                age.toIntOrNull(),
+                                dob.takeIf { it.isNotBlank() },
+                                height.toFloatOrNull(),
+                                weight.toFloatOrNull(),
+                                referralCode.takeIf { it.isNotBlank() }
+                            )
+                        } catch (e: HttpException) {
+                            val errorBody = e.response()?.errorBody()?.string()
+                            var msg = "Verification failed"
+                            if (errorBody != null && errorBody.contains("detail")) {
+                                try {
+                                    val json = JSONObject(errorBody)
+                                    msg = json.getString("detail")
+                                } catch (_: Exception) {}
+                            }
+                            errorMessage = msg
+                        } catch (e: Exception) {
+                            errorMessage = e.message ?: "Network error"
+                        } finally {
+                            isLoading = false
+                        }
+                    }
+                },
+                enabled = otpCode.isNotBlank() && !isLoading
+            )
+
+            Spacer(Modifier.height(16.dp))
+
+            TextButton(
+                onClick = {
+                    isLoading = true
+                    errorMessage = null
+                    successMessage = null
+                    scope.launch {
+                        try {
+                            val request = AuthRequest(
+                                email = email.trim(),
+                                password = password,
+                                full_name = name.trim(),
+                                gender = gender.takeIf { it.isNotBlank() },
+                                age = age.toIntOrNull(),
+                                date_of_birth = dob.takeIf { it.isNotBlank() },
+                                height_cm = height.toFloatOrNull(),
+                                weight_kg = weight.toFloatOrNull(),
+                                referral_code = referralCode.takeIf { it.isNotBlank() }
+                            )
+                            val res = ApiClient.api.signup(request)
+                            successMessage = "New 6-digit verification code sent to ${email.trim()}!"
+                        } catch (e: Exception) {
+                            errorMessage = "Failed to resend code: ${e.message}"
+                        } finally {
+                            isLoading = false
+                        }
+                    }
+                },
+                enabled = !isLoading
+            ) {
+                Text("RESEND CODE", color = accentNeon, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
             }
         }
-        Spacer(Modifier.height(16.dp))
-        CustomTextField(
-            value = password,
-            onValueChange = { password = it },
-            label = "PASSWORD",
-            keyboardType = KeyboardType.Password,
-            isPassword = true
-        )
-        
-        Spacer(Modifier.height(16.dp))
-        
-        Text("OPTIONAL HEALTH PROFILE", color = accentNeon, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp, modifier = Modifier.fillMaxWidth())
-        Spacer(Modifier.height(8.dp))
-        CustomTextField(value = gender, onValueChange = { gender = it }, label = "GENDER (M/F/O)")
-        Spacer(Modifier.height(8.dp))
-        CustomTextField(value = age, onValueChange = { age = it }, label = "AGE", keyboardType = KeyboardType.Number)
-        Spacer(Modifier.height(8.dp))
-        CustomTextField(value = dob, onValueChange = { dob = it }, label = "DATE OF BIRTH (DD-MM-YYYY)")
-        Spacer(Modifier.height(8.dp))
-        CustomTextField(value = height, onValueChange = { height = it }, label = "HEIGHT (CM)", keyboardType = KeyboardType.Number)
-        Spacer(Modifier.height(8.dp))
-        CustomTextField(value = weight, onValueChange = { weight = it }, label = "WEIGHT (KG)", keyboardType = KeyboardType.Number)
-        Spacer(Modifier.height(8.dp))
-        CustomTextField(value = referralCode, onValueChange = { referralCode = it }, label = "REFERRAL CODE (OPTIONAL)", imeAction = ImeAction.Done)
-
-        Spacer(Modifier.height(40.dp))
-
-        PrimaryButton(
-            text = "CREATE ACCOUNT", 
-            onClick = { showVerifyEmailDialog = true }, 
-            enabled = name.isNotBlank() && email.isNotBlank() && password.isNotBlank() && emailError == null
-        )
 
         Spacer(Modifier.height(24.dp))
 
         TextButton(onClick = onNavigateLogin) {
             Text("ALREADY HAVE AN ACCOUNT? LOG IN", color = accentGold, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
         }
-    }
-
-    if (showVerifyEmailDialog) {
-        AlertDialog(
-            onDismissRequest = { showVerifyEmailDialog = false },
-            containerColor = cardBackground,
-            titleContentColor = Color.White,
-            textContentColor = textMuted,
-            title = { Text("RE-VERIFY DETAILS", fontWeight = FontWeight.Bold, letterSpacing = 1.sp) },
-            text = {
-                Text("Please confirm your details before registering:\n\nEmail: ${email.trim()}\nPassword: $password\n\nAre these details correct?")
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showVerifyEmailDialog = false
-                        onSignUpSuccess(
-                            email.trim(), 
-                            password, 
-                            name.trim(), 
-                            gender.takeIf { it.isNotBlank() },
-                            age.toIntOrNull(),
-                            dob.takeIf { it.isNotBlank() },
-                            height.toFloatOrNull(),
-                            weight.toFloatOrNull(),
-                            referralCode.takeIf { it.isNotBlank() }
-                        )
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = accentNeon, contentColor = darkBackground)
-                ) {
-                    Text("YES, CREATE ACCOUNT", fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { showVerifyEmailDialog = false },
-                    colors = ButtonDefaults.textButtonColors(contentColor = textMuted)
-                ) {
-                    Text("EDIT DETAILS")
-                }
-            },
-            shape = RoundedCornerShape(16.dp)
-        )
     }
 }
 

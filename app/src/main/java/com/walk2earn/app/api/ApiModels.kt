@@ -14,3 +14,8 @@ data class StepSyncResponse(
     val newly_credited_paise: Long,
     val balance_paise: Long
 )
+
+data class VerifyOtpRequest(
+    val email: String,
+    val otp_code: String
+)

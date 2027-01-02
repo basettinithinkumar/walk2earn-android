@@ -27,10 +27,10 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Walk2Earn">
 
-        <!-- Sample AdMob App ID -->
+        <!-- Real Production AdMob App ID -->
         <meta-data
             android:name="com.google.android.gms.ads.APPLICATION_ID"
-            android:value="ca-app-pub-3940256099942544~3347511713"/>
+            android:value="ca-app-pub-3119076474077203~9950743566"/>
 
         <service
             android:name=".sensor.StepService"

@@ -12,8 +12,8 @@ android {
         applicationId = "com.walk2earn.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 19
-        versionName = "1.5.2"
+        versionCode = 20
+        versionName = "1.5.3"
     }
 
     lint {

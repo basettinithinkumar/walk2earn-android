@@ -16,8 +16,8 @@ fun BannerAd(modifier: Modifier = Modifier) {
             AdView(context).apply {
                 // Set the ad size to BANNER
                 setAdSize(AdSize.BANNER)
-                // Use a test ad unit ID for development
-                adUnitId = "ca-app-pub-3940256099942544/6300978111"
+                // Real Production Banner Ad Unit ID
+                adUnitId = "ca-app-pub-3119076474077203/4062745222"
                 loadAd(AdRequest.Builder().build())
             }
         }
